@@ -76,10 +76,6 @@ function PlanDialog({ installation, defaults, onClose, onSaved }) {
         <DialogDescription>The monthly review limit is a hard cap. Set it to 0 to turn reviews off for this organization.</DialogDescription>
       </DialogHeader>
       <form id={`${prefix}-form`} noValidate onSubmit={submit}>
-        <div role="radiogroup" aria-label="Provider" className="mb-3 flex gap-2">
-          {Object.entries(providerNames).map(([value, label]) => <Button key={value} type="button" role="radio" aria-checked={provider === value}
-            variant={provider === value ? 'default' : 'outline'} disabled={status.pending} onClick={() => setProvider(value)}>{label}</Button>)}
-        </div>
         {planFields.map(field => <Field key={field.key} id={`${prefix}-${field.key}`} label={field.label} error={shown[field.key]}
           help={<>Default: <Figure>{planValue(field, defaults[field.key])}</Figure></>}>
           <Input id={`${prefix}-${field.key}`} inputMode={field.kind === 'count' ? 'numeric' : 'decimal'} autoComplete="off"
@@ -193,6 +189,10 @@ function ModelKeyDialog({ installation, onClose, onSaved }) {
         </DialogDescription>
       </DialogHeader>
       <form id={`${prefix}-form`} noValidate onSubmit={submit}>
+        <div role="radiogroup" aria-label="Provider" className="mb-3 flex gap-2">
+          {Object.entries(providerNames).map(([value, label]) => <Button key={value} type="button" role="radio" aria-checked={provider === value}
+            variant={provider === value ? 'default' : 'outline'} disabled={status.pending} onClick={() => setProvider(value)}>{label}</Button>)}
+        </div>
         <Field id={`${prefix}-key`} label={current ? `Replace with a new ${name} API key` : `${name} API key`} help="Checked with one small call before it is saved." error={shown}>
           <Input id={`${prefix}-key`} type="password" autoComplete="off" spellCheck={false} aria-invalid={shown ? true : undefined} aria-describedby={`${prefix}-key-message`}
             value={key} onChange={event => setKey(event.target.value)}/>
