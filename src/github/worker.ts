@@ -10,7 +10,7 @@ import { GitHubError, type GitHub, type LivePull } from './api.js';
 import { DEFAULT_MIN_FREE_DISK_MB, freeDiskMb } from './runner.js';
 import { Checks, assessmentCheck } from './checks.js';
 import type { CheckOutput } from './api.js';
-import { Store, AUTO_PAUSE_AFTER, INTERRUPTED, type Job } from './store.js';
+import { Store, AUTO_PAUSE_AFTER, INTERRUPTED, type Job, type ModelKeyProvider } from './store.js';
 import type { ReviewSettings } from './settings.js';
 import { dailyLimitReached, authorLimitReached, month } from './repositories.js';
 import { InlineReviews } from './inline.js';
@@ -42,12 +42,12 @@ export interface Dispatcher {
   open(): string[];
 }
 const ranOn = (job: Job) => job.runner ? `\nRan on ${job.runner}, with the author's own subscription. atmin charged nothing for this review.\n`
-  : job.modelKey ? `\nRan on this organization's own ${providerNames[job.modelKey]} key. ${job.artifact ? ownKeyUsage(job.artifact) : ''}atmin charged nothing for this review.\n` : '';
+  : job.modelKey ? `\nRan on this organization's own ${providerNames[job.modelKey]} key. ${job.artifact ? ownKeyUsage(job.artifact, job.modelKey) : ''}atmin charged nothing for this review.\n` : '';
 const count = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${Math.round(n / 1_000)}K` : String(n);
 // What a review on the organization's own key used, from its receipt. Bedrock bills them, so
-// neither they nor we see a per-review figure otherwise. The price is atmin's estimate at the
-// receipt's rate card; a call with no settled cost leaves the price out rather than understating it.
-export function ownKeyUsage(artifact: string): string {
+// neither they nor we see a per-review figure otherwise; on Bedrock the price is atmin's estimate at
+// the receipt's rate card, on OpenRouter it is what OpenRouter billed per call; a call with no settled cost leaves the price out rather than understating it.
+export function ownKeyUsage(artifact: string, provider: ModelKeyProvider): string {
   try {
     const calls = JSON.parse(readFileSync(join(artifact, 'receipt.json'), 'utf8')).calls;
     if (!Array.isArray(calls) || !calls.length) return '';
@@ -59,7 +59,7 @@ export function ownKeyUsage(artifact: string): string {
       if (typeof call?.meteredUsd === 'number' && Number.isFinite(call.meteredUsd)) usd += call.meteredUsd; else unsettled = true;
     }
     const tokens = `${count(input)} input tokens${reported ? ` (${Math.round(cached / reported * 100)}% cached)` : ''} and ${count(output)} output tokens`;
-    return `This review used ${tokens}${unsettled ? '' : `, about $${usd.toFixed(3)} at Bedrock's list prices`}. `;
+    return `This review used ${tokens}${unsettled ? '' : `, about $${usd.toFixed(3)} ${provider === 'openrouter' ? 'as billed by OpenRouter' : 'at Bedrock\'s list prices'}`}. `;
   } catch { return ''; }
 }
 // The target branch moving on is not a change to the PR: a review is of the head against its
