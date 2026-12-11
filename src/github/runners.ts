@@ -6,8 +6,9 @@ import type { DatabaseSync } from 'node:sqlite';
 // calls out; it is offered jobs whose PR its GitHub user authored, and nothing else.
 export type Cli = 'claude' | 'codex';
 export interface RunnerRow { id: string; user: number; login: string; cli: string | null; model: string | null; version: string | null; seen: number; }
-// `modelKey` is the organization's own model key, on an offer to this service's runners only.
-export interface Offer { job: string; repository: string; pr: number; token: string; previous: unknown; profile?: unknown; checks?: unknown; modelKey?: string }
+// `modelKey` is the organization's own model key, on an offer to this service's runners only, and
+// `modelKeyProvider` the provider it is for, so a key is never sent to another provider.
+export interface Offer { job: string; repository: string; pr: number; token: string; previous: unknown; profile?: unknown; checks?: unknown; modelKey?: string; modelKeyProvider?: string }
 // What a dispatched job ended as. Anything but 'done' falls back to a hosted review.
 export type Outcome = 'done' | 'unclaimed' | 'silent' | 'failed' | 'cancelled';
 

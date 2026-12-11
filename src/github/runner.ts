@@ -13,7 +13,7 @@ import { runtimeMounts, type LocalCheck } from '../verification.js';
 import type { PilotConfig } from './config.js';
 import type { GitHub } from './api.js';
 import type { ReviewSettings } from './settings.js';
-import type { ModelKeys } from './model-keys.js';
+import { ownKeyProfile, type ModelKeys } from './model-keys.js';
 import type { Job, Store } from './store.js';
 
 // Storage limits, because strangers' repositories share this disk. Each connected repository
@@ -123,7 +123,9 @@ export function child(args: string[], env: NodeJS.ProcessEnv, signal: AbortSigna
 // the organization's own, which arrives with its job, or this service's. Never one for the other.
 export function modelCredential(profile: Profile, offer: Offer, credentials: Record<string, string | undefined>): [string, string] {
   const keyName = profile.provider === 'openrouter' ? 'OPENROUTER_API_KEY' : profile.provider === 'bedrock' ? 'AWS_BEARER_TOKEN_BEDROCK' : 'OPENAI_API_KEY';
-  const key = profile.provider === 'bedrock' ? offer.modelKey : offer.modelKey === undefined ? credentials[keyName] : undefined;
+  // An offer carrying the organization's key runs on it alone; Bedrock is only ever an organization's.
+  const key = offer.modelKey !== undefined ? (offer.modelKeyProvider === profile.provider ? offer.modelKey : undefined)
+    : profile.provider === 'bedrock' ? undefined : credentials[keyName];
   if (!key) throw new Error('Configured model credential unavailable');
   return [keyName, key];
 }
@@ -179,11 +181,11 @@ export function router(config: PilotConfig, github: GitHub, runners: Runners, se
       const configured = settings?.profile() ?? readProfile(config.profile);
       const own = job.modelKey ? keys?.get(config.installationId) : null;
       if (job.modelKey && own?.provider !== job.modelKey) throw new Error(`Review ${job.id} was started on installation ${config.installationId}'s own ${job.modelKey} key, which is no longer set`);
-      const profile = own ? parseProfile({ ...configured, provider: 'bedrock', model: 'us.openai.gpt-6-luna' }) : configured;
+      const profile = own ? parseProfile({ ...configured, ...ownKeyProfile(own.provider) }) : configured;
       if (own) process.stderr.write(`atmin review: review ${job.id} of repository ${config.repositoryId} runs on installation ${config.installationId}'s own ${own.provider} key ending ${own.key.slice(-4)}\n`);
       const base = { job: job.id, repository: config.repository, pr: job.pr, token: await github.readToken(), previous: previous ? previousReview(previous) : null };
       if (to === 'pool') runners.offer(job.id, POOL, config.repositoryId, directory,
-        { ...base, profile, checks: config.localChecks?.filter(check => check.repositoryId === config.repositoryId) ?? [], ...(own ? { modelKey: own.key } : {}) }, profile.deadlineMs + POOL_MARGIN_MS);
+        { ...base, profile, checks: config.localChecks?.filter(check => check.repositoryId === config.repositoryId) ?? [], ...(own ? { modelKey: own.key, modelKeyProvider: own.provider } : {}) }, profile.deadlineMs + POOL_MARGIN_MS);
       else runners.offer(job.id, to.user, config.repositoryId, directory, base, OWN_RUNNER_DEADLINE_MS);
     },
     poll: job => runners.poll(job.id),

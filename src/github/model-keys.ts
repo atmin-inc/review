@@ -2,18 +2,23 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import type { DatabaseSync } from 'node:sqlite';
 import { parseProfile, type TurnInput } from '../investigation.js';
 import { openAIModel } from '../openai-model.js';
+import { openRouterModel } from '../openrouter-model.js';
 import { ProviderRequestError } from '../provider-error.js';
 import type { ModelKeyProvider } from './store.js';
 
 // An organization's own model key (bring your own key): with one set, every review this service
 // runs for the organization's repositories uses it instead of this service's key, and its plan
-// and credit do not count those reviews. Only Luna on Amazon Bedrock is supported, set by an
-// operator on /admin. The key is stored sealed with ATMIN_REVIEW_KEY_SECRET, so a copy of the
+// and credit do not count those reviews. Luna on Amazon Bedrock or on OpenRouter (its pinned
+// zero-data-retention route), set by an operator on /admin. The key is stored sealed with ATMIN_REVIEW_KEY_SECRET, so a copy of the
 // database or a query printed to a terminal never shows it. A hosted runner receives it with that
 // organization's job and the job forgets it once claimed. A review never falls back to this
 // service's key.
 export interface ModelKeyView { provider: ModelKeyProvider; last4: string; updatedAt: string; updatedBy: number }
-export const modelKeyProviders: readonly ModelKeyProvider[] = ['bedrock'];
+export const modelKeyProviders: readonly ModelKeyProvider[] = ['bedrock', 'openrouter'];
+export const providerNames: Record<ModelKeyProvider, string> = { bedrock: 'Amazon Bedrock', openrouter: 'OpenRouter' };
+// The model a review on the organization's own key runs: Luna, on that provider.
+export const ownKeyProfile = (provider: ModelKeyProvider) => provider === 'bedrock'
+  ? { provider: 'bedrock', model: 'us.openai.gpt-6-luna' } as const : { provider: 'openrouter', model: 'openai/gpt-6-luna' } as const;
 export const keyPattern = /^[\x21-\x7e]{20,3000}$/;
 
 export class ModelKeys {
@@ -74,17 +79,22 @@ export class ModelKeys {
 // key that cannot run reviews (wrong region, model access off, revoked) is refused when it is set
 // rather than at a review. The call costs the key's owner a fraction of a cent.
 export async function checkModelKey(provider: ModelKeyProvider, key: string, fetch: typeof globalThis.fetch = globalThis.fetch): Promise<string | null> {
-  if (provider !== 'bedrock') return 'Unsupported model key provider.';
-  const profile = parseProfile({ provider: 'bedrock', model: 'us.openai.gpt-6-luna', maxUsd: 0.01, maxTurns: 1, maxToolCalls: 1, maxInputTokens: 2000, maxOutputTokens: 1024, deadlineMs: 30_000 });
+  if (!modelKeyProviders.includes(provider)) return 'Unsupported model key provider.';
+  const name = providerNames[provider];
+  const profile = parseProfile({ ...ownKeyProfile(provider), maxUsd: 0.01, maxTurns: 1, maxToolCalls: 1, maxInputTokens: 2000, maxOutputTokens: 1024, deadlineMs: 30_000 });
   const tools = [{ name: 'ok', description: 'Confirms that the call worked.', parameters: { type: 'object', properties: {}, additionalProperties: false } }] as unknown as TurnInput['tools'];
   try {
-    await openAIModel(profile, key, fetch).respond({ instructions: 'Call the ok tool.', context: 'This checks that the key can call the model.', tools, transcript: [] }, 1024, AbortSignal.timeout(30_000));
+    const model = provider === 'bedrock' ? openAIModel(profile, key, fetch) : openRouterModel(profile, key, fetch);
+    await model.respond({ instructions: 'Call the ok tool.', context: 'This checks that the key can call the model.', tools, transcript: [] }, 1024, AbortSignal.timeout(30_000));
     return null;
   } catch (error) {
     const failure = error instanceof ProviderRequestError ? error.failure : null;
     process.stderr.write(`atmin review: ${provider} model key check failed: ${failure ? `${failure.kind}, HTTP ${failure.status ?? 'none'}` : 'no response'}\n`);
-    return failure?.kind === 'authentication' ? 'Amazon Bedrock refused the key. Use a Bedrock API key whose IAM policy allows bedrock:InvokeModel on the us.openai.gpt-6-luna inference profile and on the account\'s default project in us-east-1.'
-      : failure ? `Amazon Bedrock did not run the check call (${failure.kind}${failure.status ? `, HTTP ${failure.status}` : ''}). The key was not saved.`
-      : 'Amazon Bedrock could not be reached. The key was not saved.';
+    if (failure?.kind === 'authentication') return provider === 'bedrock'
+      ? 'Amazon Bedrock refused the key. Use a Bedrock API key whose IAM policy allows bedrock:InvokeModel on the us.openai.gpt-6-luna inference profile and on the account\'s default project in us-east-1.'
+      : 'OpenRouter refused the key. Use an OpenRouter API key that is enabled and allowed to use openai/gpt-6-luna.';
+    if (failure?.kind === 'funding') return `${name} has no credit for the key. Add credit or raise its limit; the key was not saved.`;
+    return failure ? `${name} did not run the check call (${failure.kind}${failure.status ? `, HTTP ${failure.status}` : ''}). The key was not saved.`
+      : `${name} could not be reached. The key was not saved.`;
   }
 }

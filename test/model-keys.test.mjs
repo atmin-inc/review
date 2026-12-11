@@ -159,3 +159,42 @@ test('a model key is checked with one tool call before it is saved, and a refusa
   assert.match(unreachable, /could not be reached|did not run the check call/);
   for (const message of [denied, rejected, unreachable]) assert.ok(!message.includes(key));
 });
+
+// Mason's own OpenRouter account: its reviews run the same pinned Luna route as atmin's, on its key,
+// and never on atmin's key, so a missing or removed key stops the review instead of billing atmin.
+test('a review on an organization\'s OpenRouter key is offered as Luna on OpenRouter with that key, never atmin\'s', async t => {
+  const f = setup(t);
+  const own = 'sk-or-v1-organization-test-key-0123456789abcdef';
+  f.keys.set(99, 'openrouter', own, 8);
+  assert.deepEqual([f.keys.view(99).provider, f.keys.view(99).last4], ['openrouter', 'cdef']);
+  const runners = new Runners(f.store.db);
+  const route = router(f.config, { readToken: async () => 'read-only' }, runners, undefined, f.keys);
+  const job = { id: '00000000-0000-4000-8000-000000000011', pr: 7, modelKey: 'openrouter' };
+  await route.offer(job, 'pool', f.root, null);
+  const offer = runners.claim(Runners.hosted('pool-token-of-at-least-32-bytes!!', 'pool-token-of-at-least-32-bytes!!', 'hosted-1'));
+  assert.deepEqual([offer.profile.provider, offer.profile.model, offer.modelKey], ['openrouter', 'openai/gpt-6-luna', own]);
+  assert.deepEqual(modelCredential(offer.profile, offer, { OPENROUTER_API_KEY: 'ours' }), ['OPENROUTER_API_KEY', own]);
+  // An OpenRouter key is never sent to Bedrock, even on an offer that names it.
+  assert.throws(() => modelCredential({ ...offer.profile, provider: 'bedrock', model: 'us.openai.gpt-6-luna' }, offer, {}), /credential unavailable/);
+  // The same job without its key must not quietly use atmin's OpenRouter key: the router refuses it.
+  f.keys.remove(99, 8);
+  await assert.rejects(route.offer({ ...job, id: '00000000-0000-4000-8000-000000000012' }, 'pool', f.root, null), /no longer set/);
+  // A Bedrock key replaced by an OpenRouter one stops reviews started on Bedrock rather than switching provider mid-run.
+  f.keys.set(99, 'openrouter', own, 8);
+  await assert.rejects(route.offer({ ...job, id: '00000000-0000-4000-8000-000000000013', modelKey: 'bedrock' }, 'pool', f.root, null), /no longer set/);
+});
+
+test('an OpenRouter key is checked with one tool call on the pinned zero-data-retention route, and a refusal names OpenRouter without the key', async () => {
+  const own = 'sk-or-v1-organization-test-key-0123456789abcdef';
+  const seen = [];
+  const ok = () => Response.json({ id: 'gen-1', model: 'openai/gpt-6-luna', choices: [{ finish_reason: 'tool_calls',
+    message: { role: 'assistant', content: null, tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'ok', arguments: '{}' } }] } }],
+    usage: { prompt_tokens: 40, completion_tokens: 12, total_tokens: 52, cost: 0.00001 } });
+  assert.equal(await checkModelKey('openrouter', own, async (url, init) => { seen.push({ url: String(url), auth: new Headers(init.headers).get('authorization'), body: JSON.parse(init.body) }); return ok(); }), null);
+  assert.deepEqual([seen[0].url, seen[0].auth, seen[0].body.model, seen[0].body.provider.zdr, seen[0].body.provider.only], ['https://openrouter.ai/api/v1/chat/completions', `Bearer ${own}`, 'openai/gpt-6-luna', true, ['azure']]);
+  const denied = await checkModelKey('openrouter', own, async () => Response.json({ error: { message: 'No auth credentials found', code: 401 } }, { status: 401 }));
+  assert.match(denied, /^OpenRouter refused the key/);
+  const broke = await checkModelKey('openrouter', own, async () => Response.json({ error: { message: 'Insufficient credits', code: 402 } }, { status: 402 }));
+  assert.match(broke, /^OpenRouter has no credit for the key/);
+  for (const message of [denied, broke]) assert.ok(!message.includes(own));
+});

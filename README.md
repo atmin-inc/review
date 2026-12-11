@@ -376,8 +376,10 @@ live key stops the worker at start.
 
 ### Organizations' own model keys
 
-An operator can set an organization's own model key with Model key in `/admin`. Only
-Amazon Bedrock is supported: reviews then run GPT-6 Luna on the organization's Bedrock
+An operator can set an organization's own model key with Model key in `/admin`, for
+Amazon Bedrock or OpenRouter. On OpenRouter, reviews run GPT-6 Luna on the organization's
+OpenRouter account through the same pinned zero-data-retention route the service uses, and
+OpenRouter's billed cost is recorded per call. On Bedrock, reviews run GPT-6 Luna on the organization's Bedrock
 account through Bedrock's US inference profile (us-east-1, us-east-2, us-west-2) on its
 OpenAI-compatible `bedrock-runtime` endpoint, at Bedrock's rates, with the repository
 profile's limits. Such reviews use none of the organization's free reviews or credit and
@@ -386,7 +388,7 @@ monthly limit of 0 still turns its reviews off. The PR comment says the review r
 organization's own key.
 
 Saving a key first makes one small call with it, so a key that cannot reach Luna is
-refused. The key's IAM policy needs `bedrock:CallWithBearerToken`, and
+refused. A Bedrock key's IAM policy needs `bedrock:CallWithBearerToken`, and
 `bedrock:InvokeModel` on the `us.openai.gpt-6-luna` inference profile and on the account's
 default project (`arn:aws:bedrock:us-east-1:<account>:project/default`). Keys are stored
 sealed with `ATMIN_REVIEW_KEY_SECRET` (at least 32 bytes); without it none can be set or

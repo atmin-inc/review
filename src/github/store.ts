@@ -12,7 +12,7 @@ export type Trigger = 'event' | 'command';
 export interface Job { id: string; pr: number; state: JobState; created: number; started: number | null; artifact: string | null; report: string | null; error: string | null; createStarted: number; trigger: Trigger; author: number | null; runner: string | null; modelKey: ModelKeyProvider | null; }
 // Whose model account paid for a review this service ran: null for this service's own, or the
 // provider of the organization's own key (see model-keys.ts).
-export type ModelKeyProvider = 'bedrock';
+export type ModelKeyProvider = 'bedrock' | 'openrouter';
 // Automatic reviews stop after this many distinct reviewed heads of one PR, as CodeRabbit
 // does after five reviewed commits; a `/atmin review` comment starts the count again.
 export const AUTO_PAUSE_AFTER = 5;

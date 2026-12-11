@@ -281,7 +281,7 @@ export function dashboard(config: PilotConfig, options: DashboardConfig, store: 
           const value = 'value' in read ? read.value as { provider?: unknown; key?: unknown } : null;
           if (!value || typeof value !== 'object' || Object.keys(value).some(key => !['provider', 'key'].includes(key))
             || !modelKeyProviders.includes(value.provider as ModelKeyProvider) || typeof value.key !== 'string' || !keyPattern.test(value.key.trim())) {
-            json(response, 400, { error: 'Paste an Amazon Bedrock API key.' }); return true;
+            json(response, 400, { error: 'Choose Amazon Bedrock or OpenRouter and paste its whole API key.' }); return true;
           }
           const provider = value.provider as ModelKeyProvider, key = value.key.trim();
           const refused = await checkModelKey(provider, key, fetcher);

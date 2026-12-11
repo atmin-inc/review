@@ -17,6 +17,7 @@ import { InlineReviews } from './inline.js';
 import { runnerLabel, type Outcome, type RunnerRow } from './runners.js';
 import { Outcomes, findingKey } from './outcomes.js';
 import { MAX_DIFF_BYTES } from '../claim-run.js';
+import { providerNames } from './model-keys.js';
 
 // Why a job failed, kept on the job and in the log, so a failure after publication started
 // still says which step broke. A GitHub failure names its request and never its response;
@@ -41,7 +42,7 @@ export interface Dispatcher {
   open(): string[];
 }
 const ranOn = (job: Job) => job.runner ? `\nRan on ${job.runner}, with the author's own subscription. atmin charged nothing for this review.\n`
-  : job.modelKey === 'bedrock' ? `\nRan on this organization's own Amazon Bedrock key. ${job.artifact ? ownKeyUsage(job.artifact) : ''}atmin charged nothing for this review.\n` : '';
+  : job.modelKey ? `\nRan on this organization's own ${providerNames[job.modelKey]} key. ${job.artifact ? ownKeyUsage(job.artifact) : ''}atmin charged nothing for this review.\n` : '';
 const count = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${Math.round(n / 1_000)}K` : String(n);
 // What a review on the organization's own key used, from its receipt. Bedrock bills them, so
 // neither they nor we see a per-review figure otherwise. The price is atmin's estimate at the

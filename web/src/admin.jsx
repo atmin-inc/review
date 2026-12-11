@@ -76,6 +76,10 @@ function PlanDialog({ installation, defaults, onClose, onSaved }) {
         <DialogDescription>The monthly review limit is a hard cap. Set it to 0 to turn reviews off for this organization.</DialogDescription>
       </DialogHeader>
       <form id={`${prefix}-form`} noValidate onSubmit={submit}>
+        <div role="radiogroup" aria-label="Provider" className="mb-3 flex gap-2">
+          {Object.entries(providerNames).map(([value, label]) => <Button key={value} type="button" role="radio" aria-checked={provider === value}
+            variant={provider === value ? 'default' : 'outline'} disabled={status.pending} onClick={() => setProvider(value)}>{label}</Button>)}
+        </div>
         {planFields.map(field => <Field key={field.key} id={`${prefix}-${field.key}`} label={field.label} error={shown[field.key]}
           help={<>Default: <Figure>{planValue(field, defaults[field.key])}</Figure></>}>
           <Input id={`${prefix}-${field.key}`} inputMode={field.kind === 'count' ? 'numeric' : 'decimal'} autoComplete="off"
@@ -148,7 +152,8 @@ function CreditDialog({ installation, onClose, onSaved }) {
   </Dialog>;
 }
 
-// The organization's own model key (Amazon Bedrock): its reviews then run Luna on its account
+const providerNames = { bedrock: 'Amazon Bedrock', openrouter: 'OpenRouter' };
+// The organization's own model key (Amazon Bedrock or OpenRouter): its reviews then run Luna on its account
 // and take no free reviews or credit. Saving makes one small call with the key first; the key
 // itself is never shown again, only its last four characters.
 function ModelKeyDialog({ installation, onClose, onSaved }) {
@@ -156,14 +161,16 @@ function ModelKeyDialog({ installation, onClose, onSaved }) {
   const [key, setKey] = useState('');
   const [status, setStatus] = useState({ pending: false, submitted: false, error: null });
   const current = installation.modelKey;
+  const [provider, setProvider] = useState(current?.provider ?? 'bedrock');
+  const name = providerNames[provider];
   const invalid = !/^[\x21-\x7e]{20,3000}$/.test(key.trim());
-  const shown = status.submitted && invalid ? 'Paste the whole Amazon Bedrock API key.' : null;
+  const shown = status.submitted && invalid ? `Paste the whole ${name} API key.` : null;
 
   async function run(action, label) {
     setStatus({ pending: true, submitted: true, error: null });
     try {
       await action();
-      console.info(`atmin review: model key ${label} for installation ${installation.id}`);
+      console.info(`atmin review: model key ${label} for installation ${installation.id} (${provider})`);
       onSaved();
     } catch (failure) {
       console.info(`atmin review: model key ${label} failed for installation ${installation.id}: ${failure.message}`);
@@ -173,7 +180,7 @@ function ModelKeyDialog({ installation, onClose, onSaved }) {
   function submit(event) {
     event.preventDefault();
     if (invalid) { setStatus({ pending: false, submitted: true, error: null }); document.getElementById(`${prefix}-key`)?.focus(); return; }
-    run(() => api.setModelKey(installation.id, { provider: 'bedrock', key: key.trim() }), 'set');
+    run(() => api.setModelKey(installation.id, { provider, key: key.trim() }), 'set');
   }
 
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
@@ -181,12 +188,12 @@ function ModelKeyDialog({ installation, onClose, onSaved }) {
       <DialogHeader>
         <DialogTitle>Model key for {installation.account}</DialogTitle>
         <DialogDescription>
-          {current ? <>Reviews run on its own Amazon Bedrock key ending <Figure>{current.last4}</Figure>, set {current.updatedAt.slice(0, 10)}.</>
-            : 'Reviews run on atmin’s model key.'} With its own key, reviews run GPT-6 Luna on its Bedrock account in us-east-1 and use no free reviews or credit.
+          {current ? <>Reviews run on its own {providerNames[current.provider]} key ending <Figure>{current.last4}</Figure>, set {current.updatedAt.slice(0, 10)}.</>
+            : 'Reviews run on atmin’s model key.'} With its own key, reviews run GPT-6 Luna on its {name} account and use no free reviews or credit.
         </DialogDescription>
       </DialogHeader>
       <form id={`${prefix}-form`} noValidate onSubmit={submit}>
-        <Field id={`${prefix}-key`} label={current ? 'Replace with a new Bedrock API key' : 'Bedrock API key'} help="Checked with one small call before it is saved." error={shown}>
+        <Field id={`${prefix}-key`} label={current ? `Replace with a new ${name} API key` : `${name} API key`} help="Checked with one small call before it is saved." error={shown}>
           <Input id={`${prefix}-key`} type="password" autoComplete="off" spellCheck={false} aria-invalid={shown ? true : undefined} aria-describedby={`${prefix}-key-message`}
             value={key} onChange={event => setKey(event.target.value)}/>
         </Field>
@@ -268,7 +275,7 @@ function Customers({ data, onEdit, onCredit, onModelKey }) {
                   <div className={`text-[13px] ${installation.creditUsd <= 0 && usage.reviews >= plan.freeReviews ? 'text-destructive' : 'text-muted-foreground'}`}><Figure>{credit(installation.creditUsd)}</Figure> credit</div>
                   <div className="text-[13px] text-muted-foreground">{installation.card ?? 'No card'}{installation.topUpUsd ? <>, auto top-up <Figure>{money(installation.topUpUsd)}</Figure></> : ''}</div>
                   {installation.topUpFailed && <div className="text-[13px] text-destructive">Auto top-up stopped: {installation.topUpFailed}</div>}
-                  {installation.modelKey && <div className="text-[13px] text-muted-foreground">Own Bedrock key ending <Figure>{installation.modelKey.last4}</Figure></div>}
+                  {installation.modelKey && <div className="text-[13px] text-muted-foreground">Own {providerNames[installation.modelKey.provider]} key ending <Figure>{installation.modelKey.last4}</Figure></div>}
                   <div className={`text-[13px] ${installation.storage.mb > installation.storage.limitMb ? 'text-destructive' : 'text-muted-foreground'}`}>
                     <Figure>{count(installation.storage.mb)}</Figure> of <Figure>{count(installation.storage.limitMb)}</Figure> MB stored
                   </div>
